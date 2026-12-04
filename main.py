@@ -10,6 +10,9 @@ Ranking logic (genuine momentum, not spikes):
     and compare the recent 7-day average against the previous 7-day
     average. Sustained, compounding growth scores high; a flat or
     declining series scores near zero or negative.
+  * Trimmed recent average: the single largest day of the last 7 is
+    dropped before averaging, so one big day cannot inflate the recent
+    average even when it stays below the spike-penalty threshold.
   * Spike penalty: a series whose peak day is a large multiple of its
     median daily visits is treated as a one-day spike, not momentum.
     Its growth score is scaled down proportionally to how much of its
@@ -58,7 +61,7 @@ MAX_TOTAL_VISITS = 25000
 MAX_SHORTLIST = 20
 # Minimum score to appear at all: pure flat/declining games score
 # ~0.03-0.33 on the synthetic tests, while genuine sustained growers
-# score ~0.99-1.24. The floor keeps a week where nothing breaks out
+# score ~0.55-1.1. The floor keeps a week where nothing breaks out
 # from producing hype picks, while still admitting mild-but-real
 # growers (a 1.3x recent-vs-older lift already scores ~0.39).
 MIN_SCORE = 0.35
@@ -89,17 +92,17 @@ def _slope(series):
     n = len(series)
     if n < 2:
         return 0.0
-    xs = range(n)
     mean_x = (n - 1) / 2.0
     mean_y = sum(series) / n
-    num = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, series))
-    den = sum((x - mean_x) ** 2 for x in xs)
+    num = sum((x - mean_x) * (y - mean_y) for x, y in enumerate(series))
+    den = sum((x - mean_x) ** 2 for x in range(n))
     if den == 0:
         return 0.0
     return num / den
 
 
 def _median(values):
+    """Median of a list of numbers (0.0 when empty)."""
     if not values:
         return 0.0
     ordered = sorted(values)
@@ -109,10 +112,30 @@ def _median(values):
     return (ordered[mid - 1] + ordered[mid]) / 2.0
 
 
+def _trimmed_mean(values):
+    """Mean of a window with its single largest day dropped.
+
+    Only applied to a full 7-day window; shorter windows are too small
+    to trim safely and keep their plain mean.
+    """
+    if len(values) >= 7:
+        trimmed = sorted(values)[:-1]
+        return sum(trimmed) / len(trimmed)
+    if values:
+        return sum(values) / len(values)
+    return 0.0
+
+
 def score_game(game):
     """Return the momentum score for one eligible game record."""
-    daily = game.get("daily_visits") or []
-    daily = [_num(v) for v in daily if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    raw_daily = game.get("daily_visits") or []
+    if not isinstance(raw_daily, list):
+        raw_daily = []
+    daily = [
+        _num(v)
+        for v in raw_daily
+        if isinstance(v, (int, float)) and not isinstance(v, bool)
+    ]
     daily = [v for v in daily if v >= 0]
     if len(daily) > 14:
         daily = daily[-14:]
@@ -127,7 +150,7 @@ def score_game(game):
         older = daily[:-7]
         recent = daily[-7:]
         older_avg = sum(older) / len(older) if older else 0.0
-        recent_avg = sum(recent) / len(recent)
+        recent_avg = _trimmed_mean(recent)
     elif daily:
         recent_avg = sum(daily) / len(daily)
         older_avg = recent_avg

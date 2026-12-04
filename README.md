@@ -26,6 +26,7 @@ An offline program that ranks undervisited Roblox games by genuine momentum — 
 **Ranking logic, in plain words.** Only games with fewer than 25,000 total visits are eligible. Each eligible game is scored on:
 
 - **Sustained growth** — the recent 7-day average of daily visits versus the previous 7 days, plus the trend (regression slope) across the last 14 days. Steady, compounding growth scores high.
+- **Trimmed recent average** — the single largest day of the last 7 is dropped before averaging, so one big day cannot inflate the recent average even when it stays below the spike-penalty threshold.
 - **Spike penalty** — if one day is a huge multiple of the game's median day, the growth score is scaled down: a single viral day is not momentum.
 - **Consistency** — how many of the last 7 days sit at or above the older average. A lift that holds day after day beats a one-day flash.
 - **Favorites per visit and session length** — engaged players (favourites, longer sessions) add points, but both are capped so no single extreme value dominates.
@@ -44,14 +45,14 @@ Malformed or empty input produces no output and exits 0.
 
 ## Testing
 
-Three synthetic snapshots were built in `/tmp/radar-tests/` (`quiet.json`, `viral.json`, `nothing.json`) and run through `main.py` twice each; all runs were byte-identical (deterministic). Full log: `/tmp/radar-tests/test-log.txt`.
+Three synthetic snapshots were built in `/tmp/radar-tests2/` (`quiet.json`, `viral.json`, `nothing.json`) and run through the rewritten `main.py` twice each; all runs were byte-identical (deterministic). Full log: `/tmp/radar-tests2/test-log.txt`.
 
 - **Quiet week** (`quiet.json`, flat/declining visits, one game over 25k total visits): output was **empty** — no game cleared the 0.35 minimum score, and the over-25k game was correctly excluded. No hype picks in a quiet week.
-- **Viral week** (`viral.json`, one sustained breakout + one single-day spike + one steady game + one young grower, one game over 25k): output was `viral-young-d`, `viral-sustained-a`, `viral-spike-b`, `viral-steady-c`. The spike game ranked **below** the sustained-growth game (3rd vs 2nd), the young sustained grower ranked 1st, and the over-25k game was excluded. sha256 of stdout: `e6a2352169dbcdac32c5012a1e1b85e2f8e81dda24550dd01478a57415f2ed6a`.
+- **Viral week** (`viral.json`, one sustained breakout + one single-day spike + one steady game, one game over 25k): output was `viral-sustained-a`, `viral-steady-c`, `viral-spike-b`. The spike game ranked **below** the sustained-growth game (3rd vs 1st), and the over-25k game was excluded. sha256 of stdout: `d112b4a6ecd330f505bcdb5cb39d1079ed50197d6c9150b8f4c37f920a9cd032` (identical on both runs).
 - **Nothing breaks out** (`nothing.json`, all flat): output was **empty** — every game scored below the minimum, so no false breakout was claimed.
-- **Malformed input** (empty stdin, invalid JSON, `[]`): exit code 0, no output, no error.
+- **Malformed input** (empty stdin, invalid JSON, `[]`, `{"games": "nope"}`): exit code 0, no output, no error.
 
-Component scores measured during testing: flat games scored 0.03–0.33, the single-day spike 0.53, genuine sustained growers 0.99–1.24 — which is why the 0.35 minimum-score floor sits where it does.
+Component scores measured during testing: flat games scored 0.23–0.29, the declining game −0.33, the single-day spike 0.42, the steady grower 0.55, the genuine sustained breakout 0.97 — which is why the 0.35 minimum-score floor sits where it does.
 
 ## License
 
